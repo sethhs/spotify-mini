@@ -1,57 +1,153 @@
-# Spotify Mini
+<p align="center">
+  <img src="docs/banner.png" alt="Spotify Mini" width="100%">
+</p>
 
-<p align="center"><img src="docs/player.png" alt="Spotify Mini player" width="336"></p>
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/download-latest-1ED760?style=for-the-badge&logo=windows&logoColor=white" alt="Download latest"></a>
+  <img src="https://img.shields.io/badge/windows-10%20%7C%2011-1A1A1A?style=for-the-badge" alt="Windows 10 | 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1A1A1A?style=for-the-badge" alt="MIT license"></a>
+</p>
 
-A tiny, always-on-top mini player for Spotify on Windows. A single small exe with no installer and no dependencies beyond Windows itself.
+<p align="center">
+  <b>A tiny, always-on-top mini player for Spotify on Windows.</b><br>
+  One small exe. No installer, no login, no dependencies beyond Windows itself.
+</p>
 
-> Not affiliated with, endorsed by, or connected to Spotify AB.
+<p align="center">
+  <img src="docs/themes.png" alt="Default, Dark and Light themes" width="760">
+</p>
 
 ## Features
 
-- Cover art, title and artist (long names scroll), play/pause, skip, shuffle, repeat and a draggable progress bar
-- Space toggles play/pause when the player is focused
-- Featured artists filled in from Deezer when Spotify only reports the main artist (can be turned off)
-- Default, Dark and Light themes, plus Custom: pick any of the 20 colors the app uses with the built-in color picker
-- Optional global keybinds for play/pause, next, previous, shuffle, repeat and show/hide. Set only the ones you want; duplicates are blocked
-- Tray menu showing the current track, with show/hide, settings and quit
-- Stays out of the way:
-  - Hides while you take a screenshot with the Snipping Tool
-  - Stays below the taskbar and tray flyouts
-  - Hides completely while a fullscreen game has your mouse, and comes back when you alt-tab
-- Optional: hide while Spotify itself is in front
-- Optional: open automatically whenever Spotify starts
-- Save separate positions for desktop use and for fullscreen apps
-- Uses almost no CPU and little memory
+- **Everything you need, nothing you don't.** Cover art, title and artist, play/pause, skip, shuffle, repeat and a draggable progress bar. Long names scroll.
+- **Themes and custom colors.** Default, Dark and Light, or pick any of the 20 colors the app uses with the built-in color picker.
+- **Global keybinds.** Optional shortcuts for play/pause, next, previous, shuffle, repeat and show/hide. Set only the ones you want.
+- **Featured artists.** Fills in the artists Spotify leaves out, using a quick Deezer lookup you can turn off.
+- **Stays out of the way.** Hides during screenshots, under fullscreen games, and below the taskbar and tray flyouts.
+- **Remembers where it goes.** Separate saved positions for the desktop and for fullscreen apps.
+- **Light on resources.** Uses almost no CPU and little memory.
 
-![Default, Dark and Light themes](docs/themes.png)
+## Download
 
-![Settings, colors, color picker, keybinds and tray menu](docs/settings.png)
+Grab `spotify-mini.exe` from the [latest release](../../releases/latest), put it anywhere (for example `%LOCALAPPDATA%\Programs\Spotify Mini`) and run it.
 
-## Install
+> [!NOTE]
+> The exe isn't code-signed, so Windows may show **"Windows protected your PC"** the first time. Click **More info**, then **Run anyway**.
 
-1. Download `spotify-mini.exe` from the [latest release](../../releases/latest).
-2. Put it anywhere, for example `%LOCALAPPDATA%\Programs\Spotify Mini`, and run it.
-3. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. The exe isn't code-signed, so Windows shows this for new downloads.
+**Requirements:** Windows 10 (1809 or later) or Windows 11, and the Spotify desktop app. .NET Framework 4.8 ships with Windows.
 
-The first run registers the app to start at sign-in. At sign-in it only stays open if **Open with Spotify** is turned on in settings. Otherwise it exits straight away.
+## How to use
 
-To uninstall, open settings (hover the top-right corner of the player and click the gear), then click **Uninstall Spotify Mini**. This removes the startup entry, the saved settings and the exe.
+1. Open Spotify and start playing something.
+2. Run `spotify-mini.exe`. The player appears and follows whatever Spotify is playing.
+3. Drag the player wherever you want it.
+4. Hover the top-right corner for the **settings** and **minimize** buttons.
+5. Click the tray icon or run the exe again to bring it back.
+6. Press **Space** while the player is focused to play or pause.
 
-## Usage
+### Settings
 
-- **Move:** drag the player anywhere.
-- **Settings and minimize:** hover the top-right corner.
-- **Bring it back:** click the tray icon or run the exe again.
+<img src="docs/settings.png" alt="Settings" width="300" align="right">
 
-## Requirements
+Hover the top-right corner of the player and click the gear.
 
-- Windows 10 (1809 or later) or Windows 11
-- .NET Framework 4.8, which ships with Windows
-- The Spotify desktop app
+- **Theme:** Default, Dark, Light or Custom.
+- **Always on top**, **Hide when Spotify is in front** and **Open with Spotify**.
+- **Scroll long titles and artists**, and **Look up all artists online**.
+- **Position:** save one spot for normal use and another for when a fullscreen app is open.
+- **Uninstall** removes the startup entry, the saved settings and the exe.
+
+<br clear="right">
+
+### Custom colors
+
+<p align="center">
+  <img src="docs/colors.png" alt="Colors page and color picker" width="580">
+</p>
+
+Choose **Custom** in the theme picker to open the Colors page. Click any swatch to change it with the color picker or type a hex code. Changes show up live, and **Reset to default colors** puts everything back.
+
+### Keybinds
+
+<img src="docs/keybinds.png" alt="Keybinds" width="300" align="right">
+
+Turn on **Enable keybinds**, click an action and press the combo you want. Keybinds work in any app, even while the player is hidden.
+
+- Every action is optional. Leave any of them blank.
+- A combo needs Ctrl, Alt or Shift, except F-keys and media keys.
+- The same combo can't be used twice, and you'll be told if another app already owns it.
+- Press **Esc** to cancel, or the remove button to clear one.
+
+<br clear="right">
+
+### Tray menu
+
+<img src="docs/tray.png" alt="Tray menu" width="240" align="right">
+
+Right-click the tray icon to see the current track and to show or hide the player, open settings or quit.
+
+<br clear="right">
+
+## When it hides
+
+The player gets out of your way on its own and comes back when you're done.
+
+| Situation | What happens |
+| --- | --- |
+| Taking a screenshot with the Snipping Tool | Hides, so it never ends up in your snip |
+| Playing a fullscreen game | Hides while the game has your mouse, comes back when you alt-tab |
+| Spotify itself is in front | Hides, if **Hide when Spotify is in front** is on |
+| Taskbar or tray flyouts open | Stays underneath them |
+| Minimized or closed | Click the tray icon and it returns to its saved spot |
 
 ## Privacy
 
-The only network request the app makes is the optional featured-artist lookup. It sends the current track's title and main artist to `api.deezer.com`. Turn off **Look up all artists online** in settings to stop it. Settings are stored in the registry under `HKCU\Software\Spotify Mini`.
+> [!NOTE]
+> The only network request the app makes is the optional featured-artist lookup. It sends the current track's title and main artist to `api.deezer.com`. Turn off **Look up all artists online** in settings to stop it.
+
+## FAQ
+
+<details>
+<summary><b>Does it work with Spotify Free?</b></summary>
+<br>
+Yes. It uses the Windows media controls, so it works with any Spotify account. Skipping is still limited by your plan.
+</details>
+
+<details>
+<summary><b>Does it work with the Spotify web player?</b></summary>
+<br>
+No. It needs the Spotify desktop app, and it stays hidden while the desktop app isn't running.
+</details>
+
+<details>
+<summary><b>Why is there no like button?</b></summary>
+<br>
+Liking songs needs you to sign in to your Spotify account. Spotify Mini doesn't ask for a login, so it leaves that out.
+</details>
+
+<details>
+<summary><b>Will it get in the way of my games?</b></summary>
+<br>
+No. It hides while a fullscreen game has your mouse and never takes focus from it. It comes back when you alt-tab out.
+</details>
+
+<details>
+<summary><b>Where are my settings stored?</b></summary>
+<br>
+In the registry under <code>HKCU\Software\Spotify Mini</code>. Nothing is written next to the exe.
+</details>
+
+<details>
+<summary><b>How do I uninstall it?</b></summary>
+<br>
+Open settings and click <b>Uninstall Spotify Mini</b>. It removes the startup entry, the saved settings and the exe.
+</details>
+
+<details>
+<summary><b>Why does Windows warn me when I run it?</b></summary>
+<br>
+The exe isn't code-signed, so SmartScreen doesn't know it yet. Click <b>More info</b>, then <b>Run anyway</b>. You can also build it yourself from the source below.
+</details>
 
 ## Build from source
 
@@ -61,7 +157,11 @@ No SDK needed. The C# compiler that ships with Windows builds it.
 src\build.cmd
 ```
 
-This builds `spotify-mini.exe` in the repo root.
+This writes `spotify-mini.exe` to the repo root. The `.gitignore` keeps it out of commits.
+
+<details>
+<summary><b>What's in <code>src</code></b></summary>
+<br>
 
 | File | What it holds |
 | --- | --- |
@@ -72,7 +172,12 @@ This builds `spotify-mini.exe` in the repo root.
 | `Theme.cs` | Theme presets and custom palette |
 | `Scroller.cs` | Scrolling text for long titles |
 | `Native.cs` | Windows API imports |
+| `AssemblyInfo.cs` | Exe name, description and version |
+
+</details>
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE)
+
+<sub>Spotify Mini isn't affiliated with or endorsed by Spotify AB. Spotify is a trademark of Spotify AB.</sub>
