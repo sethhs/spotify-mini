@@ -45,7 +45,7 @@ partial class Mini
             DoubleBuffered = true;
             KeyPreview = true;
             BackColor = owner.BackColor;
-            int y = Head + 4;
+            int y = Head + 3;
             themeY = y;
             int segW = (SW - 36) / 4;
             for (int i = 0; i < 4; i++) rTheme[i] = new Rectangle(18 + i * segW, y + SecH + 2, i == 3 ? SW - 36 - 3 * segW : segW, 32);
@@ -71,12 +71,12 @@ partial class Mini
                 rColor[i] = new Rectangle(8 + (i / half) * colW, Head + 4 + (i % half) * 36, colW, 36);
             rReset = new Rectangle(18, Head + 4 + half * 36 + 14, SW - 36, 34);
             colorsH = rReset.Bottom + 16;
-            rKeysToggle = new Rectangle(8, Head + 4, SW - 16, Row);
+            rKeysToggle = new Rectangle(8, Head + 1, SW - 16, Row);
             for (int i = 0; i < KeyActions.Length; i++)
             {
-                int ky = rKeysToggle.Bottom + 10 + i * 40;
-                rKeyBox[i] = new Rectangle(SW - 18 - 128, ky + 5, 128, 30);
-                rKeyDel[i] = new Rectangle(rKeyBox[i].X - 32, ky + 8, 24, 24);
+                int ky = rKeysToggle.Bottom + 15 + i * 40;
+                rKeyBox[i] = new Rectangle(SW - 20 - 150, ky + 5, 150, 30);
+                rKeyDel[i] = new Rectangle(rKeyBox[i].Right - 27, ky + 8, 24, 24);
             }
             ClientSize = new Size(SW, mainH);
             StartPosition = FormStartPosition.Manual;
@@ -103,7 +103,7 @@ partial class Mini
 
         protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); StopRecording(); }
 
-        int KeysH { get { return m.keybinds ? rKeyBox[KeyActions.Length - 1].Bottom + 40 : rKeysToggle.Bottom + 16; } }
+        int KeysH { get { return m.keybinds ? rKeyBox[KeyActions.Length - 1].Bottom + 56 : rKeysToggle.Bottom + 16; } }
 
         void ShowPage(int p)
         {
@@ -141,20 +141,14 @@ partial class Mini
             return string.Join(" + ", parts);
         }
 
-        static bool StandsAlone(Keys code)
-        {
-            return (code >= Keys.F1 && code <= Keys.F24) || (code >= Keys.BrowserBack && code <= Keys.LaunchApplication2) || code == Keys.Pause || code == Keys.Scroll;
-        }
-
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (recording < 0) return base.ProcessCmdKey(ref msg, keyData);
             var code = keyData & Keys.KeyCode;
             if (code == Keys.ShiftKey || code == Keys.ControlKey || code == Keys.Menu || code == Keys.LWin || code == Keys.RWin) return true;
             if (keyData == Keys.Escape) { keyStatus = null; StopRecording(); return true; }
-            if ((keyData & Keys.Modifiers) == 0 && !StandsAlone(code)) { keyStatus = "Add Ctrl, Alt or Shift to that key"; Invalidate(); return true; }
             for (int j = 0; j < m.binds.Length; j++)
-                if (j != recording && m.binds[j] == keyData) { keyStatus = KeyText(keyData) + " is already used by " + KeyActions[j]; Invalidate(); return true; }
+                if (j != recording && m.binds[j] == keyData) m.SetBind(j, Keys.None);
             int i = recording;
             recording = -1;
             keyStatus = m.SetBind(i, keyData) ? null : KeyText(keyData) + " is taken by another app";
@@ -175,28 +169,29 @@ partial class Mini
             {
                 var box = rKeyBox[i];
                 bool set = m.binds[i] != Keys.None, rec = recording == i;
-                TextRenderer.DrawText(g, KeyActions[i], fRow, new Rectangle(18, box.Y, rKeyDel[i].X - 22, box.Height), RowText, tf);
+                bool showDel = set && !rec, delHot = hot == -40 - i;
+                TextRenderer.DrawText(g, KeyActions[i], fRow, new Rectangle(18, box.Y - 2, box.X - 26, box.Height), RowText, tf);
                 using (var path = Rounded(new RectangleF(box.X + 0.5f, box.Y + 0.5f, box.Width - 1, box.Height - 1), 6))
                 {
-                    using (var b = new SolidBrush(hot == -30 - i || rec ? Mix(Hover, Fg, 0.06f) : Hover)) g.FillPath(b, path);
+                    using (var b = new SolidBrush(hot == -30 - i || delHot || rec ? Mix(Hover, Fg, 0.06f) : Hover)) g.FillPath(b, path);
                     if (rec) using (var p = new Pen(Green, 1.5f)) g.DrawPath(p, path);
                 }
-                TextRenderer.DrawText(g, rec ? "Press keys…" : set ? KeyText(m.binds[i]) : "Not set", rec || set ? fRow : fHint, box,
-                    rec ? Green : set ? RowText : Hint, tf | TextFormatFlags.HorizontalCenter);
-                if (set && !rec)
+                TextRenderer.DrawText(g, rec ? "Press any key…" : set ? KeyText(m.binds[i]) : "Not set", rec || set ? fRow : fHint,
+                    new Rectangle(box.X + 10, box.Y, box.Width - (showDel ? 38 : 20), box.Height), rec ? Green : set ? RowText : Hint, tf);
+                if (showDel)
                 {
                     var d = rKeyDel[i];
                     float cx = d.X + d.Width / 2f, cy = d.Y + d.Height / 2f;
-                    if (hot == -40 - i) HoverCircle(g, cx, cy);
-                    using (var p = new Pen(hot == -40 - i ? Fg : Gray, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    if (delHot) using (var b = new SolidBrush(Mix(Hover, Fg, 0.16f))) g.FillEllipse(b, cx - 9, cy - 9, 18, 18);
+                    using (var p = new Pen(delHot ? Fg : Gray, 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     {
-                        g.DrawLine(p, cx - 3.5f, cy - 3.5f, cx + 3.5f, cy + 3.5f);
-                        g.DrawLine(p, cx + 3.5f, cy - 3.5f, cx - 3.5f, cy + 3.5f);
+                        g.DrawLine(p, cx - 3, cy - 3, cx + 3, cy + 3);
+                        g.DrawLine(p, cx + 3, cy - 3, cx - 3, cy + 3);
                     }
                 }
             }
-            string note = keyStatus ?? (recording >= 0 ? "Press Esc to cancel" : "Click a box to set a key. Each one is optional.");
-            TextRenderer.DrawText(g, note, fHint, new Rectangle(18, rKeyBox[KeyActions.Length - 1].Bottom + 10, SW - 36, 18),
+            string note = keyStatus ?? (recording >= 0 ? "Press Esc to cancel" : "Click a box, then press any key or combo.");
+            TextRenderer.DrawText(g, note, fHint, new Rectangle(18, rKeyBox[KeyActions.Length - 1].Bottom + 18, SW - 36, 18),
                 keyStatus != null ? Color.FromArgb(241, 94, 108) : Hint, tf);
         }
 
@@ -262,7 +257,7 @@ partial class Mini
                 BeginInvoke((Action)delegate
                 {
                     var pt = Cursor.Position;
-                    if (!IsDisposed && !Bounds.Contains(pt) && !(m.Visible && m.Bounds.Contains(pt))
+                    if (!IsDisposed && Visible && !SnipToolAt(pt) && !Bounds.Contains(pt) && !(m.Visible && m.Bounds.Contains(pt))
                         && !(picker != null && !picker.IsDisposed && picker.Bounds.Contains(pt))) Close();
                 });
             return CallNextHookEx(mouseHook, code, w, l);
@@ -286,7 +281,7 @@ partial class Mini
             {
                 case 0: m.SetOnTop(v); break;
                 case 1: m.SetHideWithSpotify(v); break;
-                case 2: m.openWithSpotify = v; Put("OpenWithSpotify", v); break;
+                case 2: m.openWithSpotify = v; Put("OpenWithSpotify", v); SyncStartup(v); break;
                 case 3: m.scrollTitle = v; Put("ScrollTitle", v); break;
                 case 4: m.scrollArtist = v; Put("ScrollArtist", v); break;
                 default: m.lookupArtists = v; Put("LookupArtists", v); m.Tick(); break;
@@ -353,7 +348,7 @@ partial class Mini
             int count = 0;
             foreach (var k in m.binds) if (k != Keys.None) count++;
             TextRenderer.DrawText(g, "Keybinds", fRow, new Rectangle(r.X + 10, r.Y + 5, r.Width - 70, 18), RowText, tf);
-            TextRenderer.DrawText(g, m.keybinds ? "On, " + count + " of " + KeyActions.Length + " set" : "Off",
+            TextRenderer.DrawText(g, m.keybinds ? "Enabled, " + count + " of " + KeyActions.Length + " set" : "Disabled",
                 fHint, new Rectangle(r.X + 10, r.Y + 23, r.Width - 70, 16), Hint, tf);
             float cx = r.Right - 22, cy = r.Y + r.Height / 2f;
             using (var p = new Pen(isHot ? Fg : Gray, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })

@@ -52,7 +52,7 @@ Grab `spotify-mini.exe` from the [latest release](../../releases/latest), put it
 Hover the top-right corner of the player and click the gear.
 
 - **Theme:** Default, Dark, Light or Custom.
-- **Always on top**, **Hide when Spotify is in front** and **Open with Spotify**.
+- **Always on top**, **Hide when Spotify is in front** and **Open with Spotify**. Open with Spotify keeps working if you move the exe.
 - **Scroll long titles and artists**, and **Look up all artists online**.
 - **Position:** save one spot for normal use and another for when a fullscreen app is open.
 - **Uninstall** removes the startup entry, the saved settings and the exe.
@@ -71,12 +71,12 @@ Choose **Custom** in the theme picker to open the Colors page. Click any swatch 
 
 <img src="docs/keybinds.png" alt="Keybinds" width="300" align="right">
 
-Turn on **Enable keybinds**, click an action and press the combo you want. Keybinds work in any app, even while the player is hidden.
+Turn on **Enable keybinds**, click an action and press any key or combo. Keybinds work in any app, even while the player is hidden.
 
 - Every action is optional. Leave any of them blank.
-- A combo needs Ctrl, Alt or Shift, except F-keys and media keys.
-- The same combo can't be used twice, and you'll be told if another app already owns it.
-- Press **Esc** to cancel, or the remove button to clear one.
+- Any key works, with or without Ctrl, Alt or Shift. A key with no modifier is taken over system-wide while it's bound.
+- Binding a key that another action already uses moves it to the new action. You'll be told if another app already owns it.
+- Press **Esc** to cancel, or the **×** in the box to clear one.
 
 <br clear="right">
 

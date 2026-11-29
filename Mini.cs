@@ -30,6 +30,17 @@ partial class Mini : Form
         return sb.ToString();
     }
 
+    static bool SnipToolAt(Point pt) { return IsSnipTool(WindowFromPoint(pt)) || IsSnipTool(GetForegroundWindow()); }
+
+    static bool IsSnipTool(IntPtr h)
+    {
+        uint pid;
+        GetWindowThreadProcessId(h, out pid);
+        if (pid == 0 || pid == ownPid) return false;
+        try { using (var p = System.Diagnostics.Process.GetProcessById((int)pid)) return p.ProcessName == "SnippingTool" || p.ProcessName == "ScreenClippingHost" || p.ProcessName == "ScreenSketch"; }
+        catch (ArgumentException) { return false; }
+    }
+
     static bool ShellOverlay()
     {
         IntPtr fg = GetForegroundWindow();
@@ -194,10 +205,32 @@ partial class Mini : Form
     }
 
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    static void RegisterStartup()
+    static readonly FileStream self = OpenSelf();
+    static FileStream OpenSelf()
+    {
+        try { return new FileStream(Application.ExecutablePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    static string SelfPath()
+    {
+        var sb = new System.Text.StringBuilder(1024);
+        uint n = self == null ? 0 : GetFinalPathNameByHandle(self.SafeFileHandle, sb, 1024, 0);
+        if (n == 0 || n >= 1024) return Application.ExecutablePath;
+        var p = sb.ToString();
+        if (p.StartsWith(@"\\?\UNC\")) return @"\\" + p.Substring(8);
+        return p.StartsWith(@"\\?\") ? p.Substring(4) : p;
+    }
+
+    static void SyncStartup(bool on)
     {
         using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
-            k.SetValue("Spotify Mini", "\"" + Application.ExecutablePath + "\" --startup");
+        {
+            if (!on) { k.DeleteValue("Spotify Mini", false); return; }
+            var v = "\"" + SelfPath() + "\" --startup";
+            if (k.GetValue("Spotify Mini") as string != v) k.SetValue("Spotify Mini", v);
+        }
     }
 
     void Uninstall()
@@ -205,7 +238,7 @@ partial class Mini : Form
         using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.DeleteValue("Spotify Mini", false);
         Registry.CurrentUser.DeleteSubKeyTree(@"Software\Spotify Mini", false);
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
-            "/c ping -n 3 127.0.0.1 >nul & del \"" + Application.ExecutablePath + "\"")
+            "/c ping -n 3 127.0.0.1 >nul & del \"" + SelfPath() + "\"")
             { CreateNoWindow = true, UseShellExecute = false });
         Close();
     }
@@ -226,7 +259,7 @@ partial class Mini : Form
         timer.Tick += delegate
         {
             Follow(false);
-            if (++ticks % 10 == 0) { propsDirty = true; Tick(); }
+            if (++ticks % 10 == 0) { propsDirty = true; Tick(); SyncStartup(openWithSpotify); }
             if (Visible && playing && !dragging) Invalidate(new Rectangle(0, rBar.Y - 12, W, 26));
             if (Visible && onTop && !ShellOverlay() && GetForegroundWindow() != gameWnd) SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x13);
         };
@@ -310,14 +343,16 @@ partial class Mini : Form
         bool overlay = ShellOverlay();
         if (snipping) { if (Visible) Hide(); }
         else if (hide == Visible && !overlay) { if (hide) Hide(); else Show(); }
+        if (!snipping && settingsUi != null && !settingsUi.IsDisposed && !settingsUi.Visible) settingsUi.Show();
     }
 
     protected override void OnVisibleChanged(EventArgs e)
     {
         base.OnVisibleChanged(e);
-        if (Visible) { Invalidate(); return; }
+        bool hasSettings = settingsUi != null && !settingsUi.IsDisposed;
+        if (Visible) { if (hasSettings && !settingsUi.Visible) settingsUi.Show(); Invalidate(); return; }
         winHover = false; hover = Rectangle.Empty; sTitle.SetHover(false); sArtist.SetHover(false);
-        if (settingsUi != null && !settingsUi.IsDisposed) settingsUi.Close();
+        if (hasSettings) { if (snipping) settingsUi.Hide(); else settingsUi.Close(); }
         TrimMemory();
     }
 
@@ -903,7 +938,7 @@ partial class Mini : Form
         using (showSignal = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, @"Local\SpotifyMiniShow"))
         {
             if (!first) { if (!startup) showSignal.Set(); return; }
-            RegisterStartup();
+            SyncStartup(Get("OpenWithSpotify", false));
             Application.EnableVisualStyles();
             Application.Run(new Mini());
         }
