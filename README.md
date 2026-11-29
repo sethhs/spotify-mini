@@ -21,7 +21,8 @@
 
 - **Everything you need, nothing you don't.** Cover art, title and artist, play/pause, skip, shuffle, repeat and a draggable progress bar. Long names scroll.
 - **Themes and custom colors.** Default, Dark and Light, or pick any of the 20 colors the app uses with the built-in color picker.
-- **Global keybinds.** Optional shortcuts for play/pause, next, previous, shuffle, repeat and show/hide. Set only the ones you want.
+- **Global keybinds.** Optional shortcuts for play/pause, next, previous, shuffle, repeat and show/hide. Any key or combo works, and you set only the ones you want.
+- **Opens with Spotify.** Optionally starts with Windows and pops up whenever Spotify does, even after you move the exe.
 - **Featured artists.** Fills in the artists Spotify leaves out, using a quick Deezer lookup you can turn off.
 - **Stays out of the way.** Hides during screenshots, under fullscreen games, and below the taskbar and tray flyouts.
 - **Remembers where it goes.** Separate saved positions for the desktop and for fullscreen apps.
@@ -29,7 +30,9 @@
 
 ## Download
 
-Grab `spotify-mini.exe` from the [latest release](../../releases/latest), put it anywhere (for example `%LOCALAPPDATA%\Programs\Spotify Mini`) and run it.
+Grab `spotify-mini.exe` from the [latest release](../../releases/latest), put it anywhere (for example `%LOCALAPPDATA%\Programs\Spotify Mini`) and run it. You can move it later; **Open with Spotify** follows it.
+
+Updating? Quit the old version from the tray menu first, then run the new exe. Only one copy runs at a time, so opening the new one while the old one is running just brings the old one back.
 
 > [!NOTE]
 > The exe isn't code-signed, so Windows may show **"Windows protected your PC"** the first time. Click **More info**, then **Run anyway**.
@@ -84,7 +87,7 @@ Turn on **Enable keybinds**, click an action and press any key or combo. Keybind
 
 <img src="docs/tray.png" alt="Tray menu" width="240" align="right">
 
-Right-click the tray icon to see the current track and to show or hide the player, open settings or quit.
+Right-click the tray icon to see the current track and to show or hide the player, open settings or quit. The menu widens to fit long song titles.
 
 <br clear="right">
 
@@ -94,7 +97,7 @@ The player gets out of your way on its own and comes back when you're done.
 
 | Situation | What happens |
 | --- | --- |
-| Taking a screenshot with the Snipping Tool | Hides, so it never ends up in your snip |
+| Taking a screenshot with the Snipping Tool | Hides, so it never ends up in your snip. Open settings stay open and come back afterwards |
 | Playing a fullscreen game | Hides while the game has your mouse, comes back when you alt-tab |
 | Spotify itself is in front | Hides, if **Hide when Spotify is in front** is on |
 | Taskbar or tray flyouts open | Stays underneath them |
