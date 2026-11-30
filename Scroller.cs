@@ -56,6 +56,11 @@ partial class Mini
             if (o > 0) Fade(g, new Rectangle(Area.X, Area.Y, 10, Area.Height), bg, true);
         }
 
+        public void DrawStill(Graphics g, string s, int right)
+        {
+            TextRenderer.DrawText(g, s ?? "", font, new Rectangle(Area.X, Area.Y, right - Area.X, Area.Height), color, Tf | TextFormatFlags.EndEllipsis);
+        }
+
         static void Fade(Graphics g, Rectangle r, Color bg, bool fromLeft)
         {
             Color solid = bg, clear = Color.FromArgb(0, bg);

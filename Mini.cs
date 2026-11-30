@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -96,7 +96,7 @@ partial class Mini : Form
     DateTime posAt;
     readonly Timer timer = new Timer { Interval = 1000 };
     readonly Timer marquee = new Timer { Interval = 33 };
-    readonly Timer gameWatch = new Timer { Interval = 200 };
+    readonly Timer gameWatch = new Timer { Interval = 100 };
     Scroller sTitle, sArtist;
     readonly Rectangle rShuf = new Rectangle(93, 57, 32, 32), rPrev = new Rectangle(134, 57, 32, 32),
                        rPlay = new Rectangle(179, 57, 32, 32), rNext = new Rectangle(224, 57, 32, 32),
@@ -113,7 +113,34 @@ partial class Mini : Form
         catch (InvalidCastException) { return def; }
         catch (OverflowException) { return def; }
     }
-    static Font UiFont(float size, FontStyle style) { return new Font("Segoe UI", size, style, GraphicsUnit.Pixel); }
+    static Font UiFont(float size, FontStyle style) { return new Font(UiFamily, size, style, GraphicsUnit.Pixel); }
+
+    static FontFamily uiFamily;
+    static readonly System.Drawing.Text.PrivateFontCollection uiFonts = new System.Drawing.Text.PrivateFontCollection();
+    static FontFamily UiFamily
+    {
+        get
+        {
+            if (uiFamily != null) return uiFamily;
+            try
+            {
+                foreach (var name in new[] { "regular.ttf", "bold.ttf" })
+                    using (var st = typeof(Mini).Assembly.GetManifestResourceStream(name))
+                    {
+                        var data = new byte[st.Length];
+                        st.Read(data, 0, data.Length);
+                        var mem = Marshal.AllocCoTaskMem(data.Length);
+                        Marshal.Copy(data, 0, mem, data.Length);
+                        uint n = 0;
+                        AddFontMemResourceEx(mem, (uint)data.Length, IntPtr.Zero, ref n);
+                        uiFonts.AddMemoryFont(mem, data.Length);
+                    }
+                uiFamily = uiFonts.Families[0];
+            }
+            catch (Exception) { uiFamily = new FontFamily("Segoe UI"); }
+            return uiFamily;
+        }
+    }
     const int ArtSize = 70;
     static readonly GraphicsPath ArtShape = Rounded(new RectangleF(14, 19, ArtSize, ArtSize), 6);
     readonly ContextMenuStrip menu = new ContextMenuStrip();
@@ -139,7 +166,8 @@ partial class Mini : Form
         IntPtr h = GetForegroundWindow();
         uint pid;
         GetWindowThreadProcessId(h, out pid);
-        if (h == IntPtr.Zero || pid == ownPid || ShellOverlay()) return null;
+        if (h == IntPtr.Zero || pid == ownPid) return null;
+        if (ShellOverlay()) return snipping ? (bool?)null : false;
         var cls = ClassOf(h);
         if (cls == "Progman" || cls == "WorkerW") return false;
         RECT r;
@@ -149,23 +177,9 @@ partial class Mini : Form
         return r.L <= s.Left && r.T <= s.Top && r.R >= s.Right && r.B >= s.Bottom;
     }
 
-    static IntPtr gameWnd;
-
-    static bool Gaming(bool? full)
+    void KeepOnTop()
     {
-        IntPtr fg = GetForegroundWindow();
-        if (fg == gameWnd && fg != IntPtr.Zero) return true;
-        if (full != true) return false;
-        int state;
-        bool game = SHQueryUserNotificationState(out state) == 0 && state == 3;
-        RECT c;
-        if (!game && GetClipCursor(out c))
-        {
-            var v = SystemInformation.VirtualScreen;
-            game = c.R - c.L < v.Width || c.B - c.T < v.Height;
-        }
-        if (game) gameWnd = fg;
-        return game;
+        if (Visible && onTop && !ShellOverlay()) SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x13);
     }
 
     static string PosKey(bool full) { return full ? "PosFullscreen" : "PosNormal"; }
@@ -173,6 +187,12 @@ partial class Mini : Form
     void SavePos(bool full)
     {
         using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Spotify Mini")) k.SetValue(PosKey(full), Left + "," + Top);
+    }
+
+    void ClearPos(bool full)
+    {
+        using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Spotify Mini")) k.DeleteValue(PosKey(full), false);
+        if ((fullMode ?? false) == full) ResetPos();
     }
 
     string SavedPos(bool full)
@@ -223,19 +243,64 @@ partial class Mini : Form
         return p.StartsWith(@"\\?\") ? p.Substring(4) : p;
     }
 
+    static string taskFor = "\0";
+
     static void SyncStartup(bool on)
     {
+        string exe = SelfPath(), v = on ? "\"" + exe + "\" --startup" : null;
         using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
         {
-            if (!on) { k.DeleteValue("Spotify Mini", false); return; }
-            var v = "\"" + SelfPath() + "\" --startup";
-            if (k.GetValue("Spotify Mini") as string != v) k.SetValue("Spotify Mini", v);
+            if (v == null) k.DeleteValue("Spotify Mini", false);
+            else if (k.GetValue("Spotify Mini") as string != v) k.SetValue("Spotify Mini", v);
         }
+        if (v == taskFor) return;
+        taskFor = v;
+        taskExe = on ? exe : null;
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate { lock (taskLock) SyncTask(taskExe); });
+    }
+
+    static readonly object taskLock = new object();
+    static volatile string taskExe;
+
+    static void SyncTask(string exe)
+    {
+        string xml = null;
+        try
+        {
+            string args = "/Delete /F /TN \"Spotify Mini\"";
+            if (exe != null)
+            {
+                xml = Path.Combine(Path.GetTempPath(), "spotify-mini-task.xml");
+                File.WriteAllText(xml, TaskXml(exe), System.Text.Encoding.Unicode);
+                args = "/Create /F /TN \"Spotify Mini\" /XML \"" + xml + "\"";
+            }
+            using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", args) { CreateNoWindow = true, UseShellExecute = false }))
+                p.WaitForExit(15000);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (System.ComponentModel.Win32Exception) { }
+        finally { if (xml != null) try { File.Delete(xml); } catch (IOException) { } }
+    }
+
+    static string TaskXml(string exe)
+    {
+        string user = System.Security.SecurityElement.Escape(Environment.UserDomainName + "\\" + Environment.UserName);
+        return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>" +
+            "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">" +
+            "<RegistrationInfo><Description>Starts Spotify Mini at sign-in if Windows skips its startup entry.</Description></RegistrationInfo>" +
+            "<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + user + "</UserId><Delay>PT20S</Delay></LogonTrigger></Triggers>" +
+            "<Principals><Principal id=\"Author\"><UserId>" + user + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>" +
+            "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" +
+            "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority></Settings>" +
+            "<Actions Context=\"Author\"><Exec><Command>" + System.Security.SecurityElement.Escape(exe) + "</Command><Arguments>--startup</Arguments></Exec></Actions>" +
+            "</Task>";
     }
 
     void Uninstall()
     {
         using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.DeleteValue("Spotify Mini", false);
+        lock (taskLock) SyncTask(null);
         Registry.CurrentUser.DeleteSubKeyTree(@"Software\Spotify Mini", false);
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
             "/c ping -n 3 127.0.0.1 >nul & del \"" + SelfPath() + "\"")
@@ -261,11 +326,23 @@ partial class Mini : Form
             Follow(false);
             if (++ticks % 10 == 0) { propsDirty = true; Tick(); SyncStartup(openWithSpotify); }
             if (Visible && playing && !dragging) Invalidate(new Rectangle(0, rBar.Y - 12, W, 26));
-            if (Visible && onTop && !ShellOverlay() && GetForegroundWindow() != gameWnd) SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x13);
+            KeepOnTop();
         };
-        gameWatch.Tick += delegate { Follow(false); };
+        gameWatch.Tick += delegate
+        {
+            var full = FullscreenNow();
+            if (full.HasValue && full != fullMode) Follow(false);
+            else if (fullMode == true) KeepOnTop();
+        };
         sTitle = new Scroller(new Rectangle(100, 16, W - 114, 20), fTitle, Fg);
         sArtist = new Scroller(new Rectangle(100, 34, W - 114, 16), fArtist, ArtistGray);
+        volTimer.Tick += delegate { volTimer.Stop(); Invalidate(new Rectangle(0, rBar.Y - 12, W, 26)); };
+        volAnim.Tick += delegate
+        {
+            volShown += (vol - volShown) * 0.25f;
+            if (Math.Abs(vol - volShown) < 0.05f) { volShown = vol; volAnim.Stop(); }
+            Invalidate(new Rectangle(0, rBar.Y - 12, W, 26));
+        };
         marquee.Tick += delegate
         {
             if (!Visible) { marquee.Stop(); return; }
@@ -309,6 +386,17 @@ partial class Mini : Form
         return spotProcs.Count > 0;
     }
 
+    bool spotifyShown = true;
+    bool SpotifyWindowShown()
+    {
+        try
+        {
+            foreach (var p in spotProcs) { p.Refresh(); if (p.MainWindowHandle != IntPtr.Zero) return true; }
+        }
+        catch (InvalidOperationException) { }
+        return false;
+    }
+
     bool SpotifyInFront()
     {
         uint pid;
@@ -337,22 +425,28 @@ partial class Mini : Form
         if (!seenSpotify) { seenSpotify = true; tray.Visible = !closedTillRestart; }
         var full = FullscreenNow();
         if (full.HasValue && full != fullMode) { fullMode = full; ApplyPos(full.Value); }
-        bool gaming = Gaming(full);
-        gameWatch.Enabled = full == true && !gaming;
-        bool hide = userHidden || closedTillRestart || (hideWithSpotify && SpotifyInFront()) || gaming;
+        gameWatch.Enabled = true;
+        if (openWithSpotify && (userHidden || closedTillRestart))
+        {
+            bool shown = SpotifyWindowShown();
+            if (shown && !spotifyShown) { userHidden = false; closedTillRestart = false; tray.Visible = true; }
+            spotifyShown = shown;
+        }
+        else spotifyShown = true;
+        bool hide = userHidden || closedTillRestart || DateTime.UtcNow < tempHideUntil || (hideWithSpotify && SpotifyInFront());
         bool overlay = ShellOverlay();
         if (snipping) { if (Visible) Hide(); }
         else if (hide == Visible && !overlay) { if (hide) Hide(); else Show(); }
-        if (!snipping && settingsUi != null && !settingsUi.IsDisposed && !settingsUi.Visible) settingsUi.Show();
+        if (!snipping && settingsForSnip && settingsUi != null && !settingsUi.IsDisposed && !settingsUi.Visible) { settingsForSnip = false; settingsUi.Show(); }
     }
 
     protected override void OnVisibleChanged(EventArgs e)
     {
         base.OnVisibleChanged(e);
         bool hasSettings = settingsUi != null && !settingsUi.IsDisposed;
-        if (Visible) { if (hasSettings && !settingsUi.Visible) settingsUi.Show(); Invalidate(); return; }
+        if (Visible) { settingsForSnip = false; if (hasSettings && !settingsUi.Visible) settingsUi.Show(); Invalidate(); return; }
         winHover = false; hover = Rectangle.Empty; sTitle.SetHover(false); sArtist.SetHover(false);
-        if (hasSettings) { if (snipping) settingsUi.Hide(); else settingsUi.Close(); }
+        if (hasSettings && settingsUi.Visible) { settingsForSnip = snipping; settingsUi.Hide(); }
         TrimMemory();
     }
 
@@ -576,6 +670,7 @@ partial class Mini : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         if (e.ClipRectangle.Top < rBar.Y - 12) PaintTop(g);
+        if (volTimer.Enabled) { PaintVolume(g); return; }
         var cur = dragging ? DragTime() : Now();
         Label(g, Fmt(cur), fTime, new RectangleF(14, rBar.Y - 6, 30, 16), Dim, StringAlignment.Near);
         Label(g, Fmt(end), fTime, new RectangleF(W - 44, rBar.Y - 6, 30, 16), Dim, StringAlignment.Far);
@@ -590,6 +685,100 @@ partial class Mini : Form
         }
     }
 
+    int vol = -1, volSent = -1, volPending;
+    float volShown;
+    bool volBusy;
+    DateTime volKnownAt;
+    string volNote;
+    readonly Timer volTimer = new Timer { Interval = 1500 };
+    readonly Timer volAnim = new Timer { Interval = 15 };
+    const int VolNotch = 2, VolFast = 6, VolRamp = 2;
+    int lastWheel;
+
+    static int VolStep(int v, int d)
+    {
+        int t = v + d;
+        if (d != 0 && t % 2 != 0) t -= Math.Sign(d);
+        return Math.Max(0, Math.Min(100, t));
+    }
+
+    async void ChangeVolume(int delta)
+    {
+        volPending += delta;
+        volNote = null;
+        if (vol >= 0) { vol = VolStep(vol, volPending); volPending = 0; }
+        ShowVolume();
+        if (volBusy) return;
+        volBusy = true;
+        try
+        {
+            if (vol < 0 || (DateTime.UtcNow - volKnownAt).TotalSeconds > 3) await FetchVolume();
+            while (true)
+            {
+                if (volPending != 0) { vol = VolStep(vol, volPending); volPending = 0; ShowVolume(); }
+                if (volSent == vol) break;
+                int gap = vol - volSent, step = Math.Max(VolRamp, Math.Abs(gap) / 4 * 2);
+                int next = volSent + Math.Max(-step, Math.Min(step, gap));
+                await SpotifyApi.SetVolume(next);
+                volSent = next; volKnownAt = DateTime.UtcNow;
+            }
+        }
+        catch (Exception f) { vol = volSent = -1; volPending = 0; volNote = SpotifyApi.Explain(f); ShowVolume(); }
+        finally { volBusy = false; }
+    }
+
+    async Task FetchVolume()
+    {
+        int v = await SpotifyApi.GetVolume();
+        if (vol < 0 || volSent == vol) { vol = v; volShown = v; }
+        else vol = VolStep(v, vol - volSent);
+        volSent = v; volKnownAt = DateTime.UtcNow;
+        vol = VolStep(vol, volPending); volPending = 0;
+        ShowVolume();
+    }
+
+    async void PrefetchVolume()
+    {
+        if (volBusy || !SpotifyApi.Connected || (vol >= 0 && (DateTime.UtcNow - volKnownAt).TotalSeconds < 3)) return;
+        volBusy = true;
+        try
+        {
+            int v = await SpotifyApi.GetVolume();
+            if (volPending == 0 && (vol < 0 || vol == volSent)) { vol = volSent = v; volShown = v; volKnownAt = DateTime.UtcNow; }
+        }
+        catch (Exception) { }
+        finally { volBusy = false; }
+        if (volPending != 0 || vol != volSent) ChangeVolume(0);
+    }
+
+    void ShowVolume()
+    {
+        volTimer.Stop(); volTimer.Interval = volNote != null ? 3000 : 1500; volTimer.Start();
+        if (vol >= 0 && Math.Abs(volShown - vol) > 0.05f) volAnim.Start();
+        Invalidate(new Rectangle(0, rBar.Y - 12, W, 26));
+    }
+
+    void PaintVolume(Graphics g)
+    {
+        if (volNote != null) { Label(g, volNote, fTime, new RectangleF(14, rBar.Y - 6, W - 28, 16), Dim, StringAlignment.Near); return; }
+        if (vol < 0) return;
+        Label(g, "Volume", fTime, new RectangleF(14, rBar.Y - 6, 50, 16), Dim, StringAlignment.Near);
+        Label(g, vol + "%", fTime, new RectangleF(W - 44, rBar.Y - 6, 30, 16), Dim, StringAlignment.Far);
+        float x0 = Math.Max(rBar.X, 14 + TextRenderer.MeasureText(g, "Volume", fTime, Size.Empty, TextFormatFlags.NoPadding).Width + 8);
+        float y = rBar.Y + 2, x = x0 + (rBar.Right - x0) * volShown / 100f;
+        g.DrawLine(TrackPen, x0, y, rBar.Right, y);
+        if (x > x0) g.DrawLine(FillHot, x0, y, x, y);
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        int now = Environment.TickCount;
+        bool fast = now - lastWheel < 80;
+        lastWheel = now;
+        ChangeVolume(Math.Sign(e.Delta) * (fast ? VolFast : VolNotch));
+    }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); PrefetchVolume(); }
+
     void PaintTop(Graphics g)
     {
         if (art != null)
@@ -597,10 +786,10 @@ partial class Mini : Form
         else g.FillPath(EmptyBrush, ArtShape);
 
         if (winHover || !scrollTitle)
-            Label(g, title, fTitle, new RectangleF(sTitle.Area.X, sTitle.Area.Y, (winHover ? rSet.X - 4 : sTitle.Area.Right) - sTitle.Area.X, sTitle.Area.Height), Fg, StringAlignment.Near);
+            sTitle.DrawStill(g, title, winHover ? rSet.X - 4 : sTitle.Area.Right);
         else sTitle.Draw(g, title, BackColor);
         if (scrollArtist) sArtist.Draw(g, artist, BackColor);
-        else Label(g, artist, fArtist, sArtist.Area, ArtistGray, StringAlignment.Near);
+        else sArtist.DrawStill(g, artist, sArtist.Area.Right);
         marquee.Enabled = (scrollTitle && sTitle.Overflows) || (scrollArtist && sArtist.Overflows);
 
         Skip(g, rPrev, -1, hover == rPrev);
@@ -662,6 +851,7 @@ partial class Mini : Form
     void SetHideWithSpotify(bool v) { hideWithSpotify = v; Put("HideWithSpotify", v); Follow(false); }
 
     Settings settingsUi;
+    bool settingsForSnip;
     protected override void OnLocationChanged(EventArgs e)
     {
         base.OnLocationChanged(e);
@@ -669,7 +859,11 @@ partial class Mini : Form
     }
     void ToggleSettings()
     {
-        if (settingsUi != null && !settingsUi.IsDisposed) { settingsUi.Close(); return; }
+        if (settingsUi != null && !settingsUi.IsDisposed)
+        {
+            if (settingsUi.Visible) settingsUi.Close(); else settingsUi.Show();
+            return;
+        }
         settingsUi = new Settings(this);
         settingsUi.Show();
     }
@@ -816,7 +1010,7 @@ partial class Mini : Form
         if (canRepeat && rRep.Contains(e.Location)) { CycleRepeat(); return; }
         if (ses != null && e.Y >= rBar.Y - 6 && e.X >= rBar.X - 4 && e.X <= rBar.Right + 4 && end.Ticks > 0)
         {
-            dragging = true; dragX = e.X; Capture = true; Invalidate();
+            dragging = true; dragX = e.X; Capture = true; volTimer.Stop(); Invalidate();
             return;
         }
         SetForegroundWindow(Handle);
@@ -857,8 +1051,22 @@ partial class Mini : Form
 
     void ToggleVisible() { if (Visible) { userHidden = true; Hide(); } else ShowAgain(); }
 
-    static readonly string[] KeyActions = { "Play / pause", "Next track", "Previous track", "Shuffle", "Repeat", "Show / hide player" };
+    static readonly string[] KeyActions = { "Play / pause", "Next track", "Previous track", "Shuffle", "Repeat", "Show / hide player", "Hide temporarily", "Volume up", "Volume down" };
     bool keybinds = Get("Keybinds", false);
+    int tempHideSecs = Math.Max(1, Math.Min(60, GetInt("TempHideSeconds", 5)));
+    DateTime tempHideUntil;
+
+    void TempHide()
+    {
+        tempHideUntil = DateTime.UtcNow < tempHideUntil ? DateTime.MinValue : DateTime.UtcNow.AddSeconds(tempHideSecs);
+        Follow(false);
+    }
+
+    void SetTempHideSecs(int s)
+    {
+        tempHideSecs = Math.Max(1, Math.Min(60, s));
+        using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Spotify Mini")) k.SetValue("TempHideSeconds", tempHideSecs);
+    }
     readonly Keys[] binds = LoadBinds();
 
     static Keys[] LoadBinds()
@@ -873,20 +1081,73 @@ partial class Mini : Form
         return ((k & Keys.Alt) != 0 ? 1 : 0) | ((k & Keys.Control) != 0 ? 2 : 0) | ((k & Keys.Shift) != 0 ? 4 : 0) | 0x4000;
     }
 
-    void UnregisterBinds() { for (int i = 0; i < binds.Length; i++) UnregisterHotKey(Handle, 100 + i); }
+    static bool IsMouse(Keys k)
+    {
+        var c = k & Keys.KeyCode;
+        return c == Keys.MButton || c == Keys.XButton1 || c == Keys.XButton2;
+    }
+
+    HookProc mouseBindProc;
+    IntPtr mouseBindHook;
+    Keys swallowUp;
+
+    void UnregisterBinds()
+    {
+        for (int i = 0; i < binds.Length; i++) UnregisterHotKey(Handle, 100 + i);
+        if (mouseBindHook != IntPtr.Zero) { UnhookWindowsHookEx(mouseBindHook); mouseBindHook = IntPtr.Zero; }
+    }
 
     void RegisterBinds()
     {
         UnregisterBinds();
         if (!keybinds) return;
+        bool mouse = false;
         for (int i = 0; i < binds.Length; i++)
-            if (binds[i] != Keys.None) RegisterHotKey(Handle, 100 + i, Mods(binds[i]), (int)(binds[i] & Keys.KeyCode));
+        {
+            if (binds[i] == Keys.None) continue;
+            if (IsMouse(binds[i])) mouse = true;
+            else RegisterHotKey(Handle, 100 + i, Mods(binds[i]), (int)(binds[i] & Keys.KeyCode));
+        }
+        if (!mouse) return;
+        if (mouseBindProc == null) mouseBindProc = OnMouseBind;
+        mouseBindHook = SetWindowsHookEx(14, mouseBindProc, GetModuleHandle(null), 0);
+    }
+
+    static Keys HeldMods()
+    {
+        return ((GetAsyncKeyState(0x11) & 0x8000) != 0 ? Keys.Control : 0) | ((GetAsyncKeyState(0x12) & 0x8000) != 0 ? Keys.Alt : 0)
+             | ((GetAsyncKeyState(0x10) & 0x8000) != 0 ? Keys.Shift : 0);
+    }
+
+    IntPtr OnMouseBind(int code, IntPtr w, IntPtr l)
+    {
+        int msg = (int)w;
+        if (code >= 0 && msg >= 0x207 && msg <= 0x20C && msg != 0x209 && msg != 0x20A)
+        {
+            bool down = msg == 0x207 || msg == 0x20B;
+            int x = (Marshal.ReadInt32(l, 8) >> 16) & 0xFFFF;
+            var btn = msg <= 0x208 ? Keys.MButton : x == 1 ? Keys.XButton1 : x == 2 ? Keys.XButton2 : Keys.None;
+            if (btn != Keys.None && !down && swallowUp == btn) { swallowUp = Keys.None; return (IntPtr)1; }
+            if (btn != Keys.None && down)
+            {
+                var k = btn | HeldMods();
+                for (int i = 0; i < binds.Length; i++)
+                    if (binds[i] == k)
+                    {
+                        int a = i;
+                        swallowUp = btn;
+                        BeginInvoke((Action)delegate { RunAction(a); });
+                        return (IntPtr)1;
+                    }
+            }
+        }
+        return CallNextHookEx(mouseBindHook, code, w, l);
     }
 
     bool SetBind(int i, Keys k)
     {
         UnregisterHotKey(Handle, 100 + i);
-        if (k != Keys.None && !RegisterHotKey(Handle, 100 + i, Mods(k), (int)(k & Keys.KeyCode))) return false;
+        if (k != Keys.None && !IsMouse(k) && !RegisterHotKey(Handle, 100 + i, Mods(k), (int)(k & Keys.KeyCode))) return false;
         binds[i] = k;
         using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Spotify Mini"))
         {
@@ -908,6 +1169,9 @@ partial class Mini : Form
             case 3: ToggleShuffle(); break;
             case 4: CycleRepeat(); break;
             case 5: ToggleVisible(); break;
+            case 6: TempHide(); break;
+            case 7: ChangeVolume(VolNotch); break;
+            case 8: ChangeVolume(-VolNotch); break;
         }
     }
 
@@ -948,6 +1212,7 @@ partial class Mini : Form
     {
         userHidden = false;
         closedTillRestart = false;
+        tempHideUntil = DateTime.MinValue;
         if (seenSpotify) { tray.Visible = true; if (!Visible && !(hideWithSpotify && SpotifyInFront())) { ResetPos(); Show(); } }
         Follow(false);
     }

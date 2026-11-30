@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -23,15 +23,22 @@ partial class Mini
         readonly int[] sectionY = new int[Labels.Length];
         readonly Mini m;
         readonly Rectangle rX = new Rectangle(SW - 38, 10, 28, 28);
-        Rectangle rUninstall, rSaveNormal, rSaveFull;
+        Rectangle rUninstall;
+        readonly Rectangle[] rPosBtn = new Rectangle[6];
+        static readonly string[] PosBtn = { "Load", "Save", "Reset" };
         readonly Rectangle[] rPosRows = new Rectangle[2];
         readonly Rectangle[] rTheme = new Rectangle[4];
         readonly Rectangle[] rColor = new Rectangle[RoleNames.Length];
         readonly Rectangle rBack = new Rectangle(8, 10, 28, 28);
-        Rectangle rReset, rKeysRow, rKeysToggle;
+        Rectangle rReset, rKeysRow, rSpotRow, rKeysToggle, rSecMinus, rSecPlus;
         readonly Rectangle[] rKeyBox = new Rectangle[KeyActions.Length], rKeyDel = new Rectangle[KeyActions.Length];
         int posY, themeY, mainH, colorsH, hot = -2, saved, page, recording = -1;
-        bool confirm;
+        bool confirm, spotConfirm, connecting, copied, spotErr;
+        string spotStatus;
+        readonly TextBox idBox = new TextBox { BorderStyle = BorderStyle.None, Visible = false };
+        readonly Rectangle rOpen, rCopy, rIdBox, rConnect;
+        readonly Rectangle rCard;
+        readonly int spotH;
         string keyStatus;
         ColorPicker picker;
         readonly Timer savedTimer = new Timer { Interval = 1200 };
@@ -52,7 +59,7 @@ partial class Mini
             y += SecH + 44;
             for (int i = 0; i < Labels.Length; i++)
             {
-                if (i == 3) { rKeysRow = new Rectangle(8, y, SW - 16, Row); y += Row; }
+                if (i == 3) { rKeysRow = new Rectangle(8, y, SW - 16, Row); y += Row; rSpotRow = new Rectangle(8, y, SW - 16, Row); y += Row; }
                 if (Sections[i] != null) { sectionY[i] = y; y += SecH; }
                 rows[i] = new Rectangle(8, y, SW - 16, Row);
                 y += Row;
@@ -61,10 +68,10 @@ partial class Mini
             y += SecH;
             rPosRows[0] = new Rectangle(8, y, SW - 16, Row);
             rPosRows[1] = new Rectangle(8, y + Row, SW - 16, Row);
-            rSaveNormal = new Rectangle(SW - 8 - 82, y + 8, 70, 28);
-            rSaveFull = new Rectangle(rSaveNormal.X, y + Row + 8, 70, 28);
+            for (int i = 0; i < 6; i++)
+                rPosBtn[i] = new Rectangle(SW - 20 - 162 + (i % 3 == 0 ? 0 : 6 + (i % 3) * 50), y + (i / 3) * Row + 7, i % 3 == 1 ? 50 : 56, 30);
             rUninstall = new Rectangle(18, y + 2 * Row + 24, SW - 36, 34);
-            savedTimer.Tick += delegate { savedTimer.Stop(); saved = 0; Invalidate(); };
+            savedTimer.Tick += delegate { savedTimer.Stop(); saved = 0; copied = false; Invalidate(); };
             mainH = rUninstall.Bottom + 16;
             int colW = (SW - 16) / 2, half = (RoleNames.Length + 1) / 2;
             for (int i = 0; i < RoleNames.Length; i++)
@@ -78,6 +85,21 @@ partial class Mini
                 rKeyBox[i] = new Rectangle(SW - 20 - 150, ky + 5, 150, 30);
                 rKeyDel[i] = new Rectangle(rKeyBox[i].Right - 27, ky + 8, 24, 24);
             }
+            var last = rKeyBox[KeyActions.Length - 1];
+            rSecMinus = new Rectangle(last.X, last.Bottom + 10, 30, 30);
+            rSecPlus = new Rectangle(last.Right - 30, rSecMinus.Y, 30, 30);
+            rCard = new Rectangle(18, Head + 2, SW - 36, 3 * StepH);
+            rOpen = new Rectangle(rCard.Right - 9 - 58, rCard.Y + StepH / 2 - 14, 58, 28);
+            rCopy = new Rectangle(rOpen.X, rOpen.Y + StepH, 58, 28);
+            rIdBox = new Rectangle(18, rCard.Bottom + 44, SW - 36, 36);
+            rConnect = new Rectangle(18, rIdBox.Bottom + 14, SW - 36, 36);
+            spotH = rConnect.Bottom + 18;
+            idBox.Font = UiFont(12.67f, FontStyle.Regular);
+            idBox.SetBounds(rIdBox.X + 12, rIdBox.Y + (rIdBox.Height - idBox.PreferredHeight) / 2 + 1, rIdBox.Width - 24, idBox.PreferredHeight);
+            idBox.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Connect(); } };
+            idBox.GotFocus += delegate { Invalidate(rIdBox); };
+            idBox.LostFocus += delegate { Invalidate(rIdBox); };
+            Controls.Add(idBox);
             ClientSize = new Size(SW, mainH);
             StartPosition = FormStartPosition.Manual;
             Place();
@@ -103,15 +125,26 @@ partial class Mini
 
         protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); StopRecording(); }
 
-        int KeysH { get { return m.keybinds ? rKeyBox[KeyActions.Length - 1].Bottom + 56 : rKeysToggle.Bottom + 16; } }
+        int KeysH { get { return m.keybinds ? rSecMinus.Bottom + 56 : rKeysToggle.Bottom + 16; } }
 
         void ShowPage(int p)
         {
             if (picker != null && !picker.IsDisposed) picker.Close();
             StopRecording();
             page = p; hot = -2; confirm = false; keyStatus = null;
-            ClientSize = new Size(SW, p == 1 ? colorsH : p == 2 ? KeysH : mainH);
+            ClientSize = new Size(SW, p == 1 ? colorsH : p == 2 ? KeysH : p == 3 ? spotH : mainH);
             Place();
+            idBox.Visible = p == 3;
+            if (p == 3)
+            {
+                spotStatus = null;
+                idBox.BackColor = Hover; idBox.ForeColor = Fg;
+                if (idBox.Text == "") idBox.Text = SpotifyApi.ClientId ?? "";
+                var cue = System.Runtime.InteropServices.Marshal.StringToHGlobalUni("Paste your Client ID");
+                SendMessage(idBox.Handle, 0x1501, (IntPtr)1, cue);
+                System.Runtime.InteropServices.Marshal.FreeHGlobal(cue);
+                Activate(); idBox.Focus();
+            }
             Invalidate();
         }
 
@@ -136,7 +169,8 @@ partial class Mini
                 : code == Keys.Oemcomma ? "," : code == Keys.OemPeriod ? "." : code == Keys.OemMinus ? "-" : code == Keys.Oemplus ? "="
                 : code == Keys.OemOpenBrackets ? "[" : code == Keys.OemCloseBrackets ? "]" : code == Keys.OemQuestion ? "/"
                 : code == Keys.OemSemicolon ? ";" : code == Keys.OemQuotes ? "'" : code == Keys.OemPipe ? "\\" : code == Keys.Oemtilde ? "`"
-                : code == Keys.Next ? "PageDown" : code == Keys.Prior ? "PageUp" : code.ToString();
+                : code == Keys.Next ? "PageDown" : code == Keys.Prior ? "PageUp"
+                : code == Keys.MButton ? "Mouse 3" : code == Keys.XButton1 ? "Mouse 4" : code == Keys.XButton2 ? "Mouse 5" : code.ToString();
             parts.Add(name);
             return string.Join(" + ", parts);
         }
@@ -147,6 +181,12 @@ partial class Mini
             var code = keyData & Keys.KeyCode;
             if (code == Keys.ShiftKey || code == Keys.ControlKey || code == Keys.Menu || code == Keys.LWin || code == Keys.RWin) return true;
             if (keyData == Keys.Escape) { keyStatus = null; StopRecording(); return true; }
+            Assign(keyData);
+            return true;
+        }
+
+        void Assign(Keys keyData)
+        {
             for (int j = 0; j < m.binds.Length; j++)
                 if (j != recording && m.binds[j] == keyData) m.SetBind(j, Keys.None);
             int i = recording;
@@ -154,7 +194,6 @@ partial class Mini
             keyStatus = m.SetBind(i, keyData) ? null : KeyText(keyData) + " is taken by another app";
             m.RegisterBinds();
             Invalidate();
-            return true;
         }
 
         void PaintKeys(Graphics g)
@@ -190,9 +229,105 @@ partial class Mini
                     }
                 }
             }
-            string note = keyStatus ?? (recording >= 0 ? "Press Esc to cancel" : "Click a box, then press any key or combo.");
-            TextRenderer.DrawText(g, note, fHint, new Rectangle(18, rKeyBox[KeyActions.Length - 1].Bottom + 18, SW - 36, 18),
+            TextRenderer.DrawText(g, "Hide for", fRow, new Rectangle(18, rSecMinus.Y - 2, rSecMinus.X - 26, rSecMinus.Height), RowText, tf);
+            var all = Rectangle.Union(rSecMinus, rSecPlus);
+            using (var b = new SolidBrush(Hover)) using (var path = Rounded(new RectangleF(all.X + 0.5f, all.Y + 0.5f, all.Width - 1, all.Height - 1), 6)) g.FillPath(b, path);
+            TextRenderer.DrawText(g, m.tempHideSecs + (m.tempHideSecs == 1 ? " second" : " seconds"), fRow, all, RowText, tf | TextFormatFlags.HorizontalCenter);
+            for (int s = 0; s < 2; s++)
+            {
+                var r = s == 0 ? rSecMinus : rSecPlus;
+                bool isHot = hot == -50 - s, can = s == 0 ? m.tempHideSecs > 1 : m.tempHideSecs < 60;
+                float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
+                if (isHot && can) using (var b = new SolidBrush(Mix(Hover, Fg, 0.16f))) g.FillEllipse(b, cx - 11, cy - 11, 22, 22);
+                using (var p = new Pen(!can ? Mix(Gray, Hover, 0.6f) : isHot ? Fg : Gray, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                {
+                    g.DrawLine(p, cx - 4.5f, cy, cx + 4.5f, cy);
+                    if (s == 1) g.DrawLine(p, cx, cy - 4.5f, cx, cy + 4.5f);
+                }
+            }
+            string note = keyStatus ?? (recording >= 0 ? "Press Esc to cancel" : "Click a box, then press a key or mouse button.");
+            TextRenderer.DrawText(g, note, fHint, new Rectangle(18, rSecMinus.Bottom + 18, SW - 36, 18),
                 keyStatus != null ? Color.FromArgb(241, 94, 108) : Hint, tf);
+        }
+
+        const int StepH = 54;
+        static readonly string[] StepTitle = { "Create an app", "Add the redirect URI", "Tick Web API and save" };
+        static readonly string[] StepHint = { "On Spotify's dashboard", SpotifyApi.Redirect, "In your new app's settings" };
+        static readonly Font fBadge = UiFont(11f, FontStyle.Bold);
+
+        void PaintSpotify(Graphics g)
+        {
+            const TextFormatFlags tf = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+            TextRenderer.DrawText(g, "Volume control", m.fTitle, new Rectangle(40, 10, 200, 28), Fg, tf);
+            BackArrow(g);
+            if (spotStatus != null)
+                TextRenderer.DrawText(g, spotStatus, fHint, new Rectangle(18, rConnect.Bottom + 10, SW - 36, 18),
+                    spotErr ? Color.FromArgb(241, 94, 108) : Hint, tf | TextFormatFlags.HorizontalCenter);
+
+            for (int i = 0; i < 3; i++)
+            {
+                int y = rCard.Y + i * StepH, cy = y + StepH / 2;
+                if (i > 0) using (var lp = new Pen(Rule)) g.DrawLine(lp, rCard.X + 41, y, rCard.Right - 9, y);
+                using (var b = new SolidBrush(Green)) g.FillEllipse(b, rCard.X + 9, cy - 10, 20, 20);
+                Digit(g, (i + 1).ToString(), rCard.X + 19, cy);
+                int textW = (i < 2 ? rOpen.X - 10 : rCard.Right - 9) - (rCard.X + 41);
+                TextRenderer.DrawText(g, StepTitle[i], fRow, new Rectangle(rCard.X + 41, cy - 18, textW, 18), RowText, tf);
+                TextRenderer.DrawText(g, StepHint[i], i == 1 ? m.fTime : fHint, new Rectangle(rCard.X + 41, cy + 1, textW, 16), Hint, tf);
+            }
+            SmallButton(g, rOpen, "Open", hot == -70, false);
+            SmallButton(g, rCopy, copied ? "Copied" : "Copy", hot == -71, copied);
+
+            TextRenderer.DrawText(g, "Client ID", fRow, new Rectangle(18, rIdBox.Y - 26, 200, 18), RowText, tf);
+            TextRenderer.DrawText(g, "Shown on your app's page", fHint, new Rectangle(SW - 218, rIdBox.Y - 26, 200, 18), Hint, tf | TextFormatFlags.Right);
+            var rf = new RectangleF(rIdBox.X + 0.5f, rIdBox.Y + 0.5f, rIdBox.Width - 1, rIdBox.Height - 1);
+            using (var path = Rounded(rf, 8))
+            {
+                using (var b = new SolidBrush(Hover)) g.FillPath(b, path);
+                if (idBox.Focused) using (var p = new Pen(Green, 1.5f)) g.DrawPath(p, path);
+            }
+
+            var cr = new RectangleF(rConnect.X, rConnect.Y, rConnect.Width, rConnect.Height);
+            using (var path = Rounded(cr, cr.Height / 2))
+            using (var b = new SolidBrush(connecting ? Mix(Green, Hover, 0.5f) : hot == -72 ? GreenHot : Green)) g.FillPath(b, path);
+            TextRenderer.DrawText(g, connecting ? "Waiting for login \u2013 click to retry" : "Connect", fRow, rConnect, Knob, tf | TextFormatFlags.HorizontalCenter);
+        }
+
+        static void Digit(Graphics g, string d, float cx, float cy)
+        {
+            using (var path = new GraphicsPath())
+            {
+                path.AddString(d, fBadge.FontFamily, (int)FontStyle.Bold, fBadge.Size, PointF.Empty, StringFormat.GenericTypographic);
+                var b = path.GetBounds();
+                using (var m = new Matrix()) { m.Translate(cx - b.X - b.Width / 2, cy - b.Y - b.Height / 2); path.Transform(m); }
+                using (var br = new SolidBrush(Knob)) g.FillPath(br, path);
+            }
+        }
+
+        void SetStatus(string text, bool err)
+        {
+            spotStatus = text; spotErr = err;
+            if (page == 3) { ClientSize = new Size(SW, spotH + (text != null ? 24 : 0)); Place(); }
+            Invalidate();
+        }
+
+        static void SmallButton(Graphics g, Rectangle r, string text, bool hot, bool done)
+        {
+            using (var b = new SolidBrush(Mix(Hover, Fg, hot ? 0.16f : 0.08f))) using (var path = Rounded(r, r.Height / 2)) g.FillPath(b, path);
+            TextRenderer.DrawText(g, text, fRow, r, done ? Green : hot ? Fg : RowText,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        }
+
+        async void Connect()
+        {
+            var cid = idBox.Text.Trim();
+            if (!System.Text.RegularExpressions.Regex.IsMatch(cid, "^[0-9a-fA-F]{32}$"))
+            {
+                SetStatus("That doesn't look like a Client ID", true); return;
+            }
+            connecting = true; SetStatus("Approve the login in your browser", false);
+            try { await SpotifyApi.Login(cid); connecting = false; if (!IsDisposed) ShowPage(0); }
+            catch (SpotifyApi.Cancelled) { }
+            catch (Exception x) { connecting = false; if (!IsDisposed) SetStatus(SpotifyApi.Explain(x), true); }
         }
 
         void BackArrow(Graphics g)
@@ -236,6 +371,7 @@ partial class Mini
 
         HookProc mouseProc;
         IntPtr mouseHook;
+        Keys swallowUp;
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
@@ -253,7 +389,21 @@ partial class Mini
         IntPtr OnAnyClick(int code, IntPtr w, IntPtr l)
         {
             int msg = (int)w;
-            if (code >= 0 && (msg == 0x201 || msg == 0x204 || msg == 0x207) && IsHandleCreated && !IsDisposed)
+            if (code >= 0 && msg >= 0x207 && msg <= 0x20C && msg != 0x209 && msg != 0x20A && IsHandleCreated && !IsDisposed)
+            {
+                int x = (System.Runtime.InteropServices.Marshal.ReadInt32(l, 8) >> 16) & 0xFFFF;
+                var btn = msg <= 0x208 ? Keys.MButton : x == 1 ? Keys.XButton1 : x == 2 ? Keys.XButton2 : Keys.None;
+                bool down = msg == 0x207 || msg == 0x20B;
+                if (btn != Keys.None && !down && swallowUp == btn) { swallowUp = Keys.None; return (IntPtr)1; }
+                if (btn != Keys.None && down && recording >= 0)
+                {
+                    var k = btn | HeldMods();
+                    swallowUp = btn;
+                    BeginInvoke((Action)delegate { if (recording >= 0) Assign(k); });
+                    return (IntPtr)1;
+                }
+            }
+            if (code >= 0 && (msg == 0x201 || msg == 0x204) && recording < 0 && IsHandleCreated && !IsDisposed)
                 BeginInvoke((Action)delegate
                 {
                     var pt = Cursor.Position;
@@ -301,6 +451,7 @@ partial class Mini
                 DrawX(g, p, cx, cy);
             if (page == 1) { PaintColors(g); return; }
             if (page == 2) { PaintKeys(g); return; }
+            if (page == 3) { PaintSpotify(g); return; }
             TextRenderer.DrawText(g, "Settings", m.fTitle, new Rectangle(18, 10, 200, 28), Fg,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
             const TextFormatFlags tf = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
@@ -325,17 +476,34 @@ partial class Mini
                 ToggleRow(g, rows[i], Labels[i], Hints[i], Get(i), hot == i);
             }
             NavRow(g, tf);
+            SpotRow(g, tf);
             Heading(g, "Position", posY, tf);
             for (int i = 0; i < 2; i++)
             {
                 var r = rPosRows[i];
                 bool full = i == 1;
                 string at = m.SavedPos(full);
-                TextRenderer.DrawText(g, full ? "Fullscreen" : "Desktop", fRow, new Rectangle(r.X + 10, r.Y + 5, r.Width - 100, 18), RowText, tf);
-                TextRenderer.DrawText(g, at == null ? (full ? "Used in fullscreen apps" : "Used with the taskbar showing") : "Saved at " + at,
-                    fHint, new Rectangle(r.X + 10, r.Y + 23, r.Width - 100, 16), Hint, tf);
-                int id = full ? -5 : -4;
-                Pill(g, full ? rSaveFull : rSaveNormal, saved == id ? "Saved" : "Save", hot == id, saved == id ? Green : Color.Empty);
+                int lw = rPosBtn[i * 3].X - r.X - 18;
+                TextRenderer.DrawText(g, full ? "Fullscreen" : "Desktop", fRow, new Rectangle(r.X + 10, r.Y + 5, lw, 18), RowText, tf);
+                TextRenderer.DrawText(g, at == null ? "Not saved yet" : at, fHint, new Rectangle(r.X + 10, r.Y + 23, lw, 16), Hint, tf);
+                var group = RectangleF.Union(rPosBtn[i * 3], rPosBtn[i * 3 + 2]);
+                using (var gb = new SolidBrush(Hover)) using (var path = Rounded(group, group.Height / 2)) g.FillPath(gb, path);
+                for (int b = 0; b < 3; b++)
+                {
+                    var seg = rPosBtn[i * 3 + b];
+                    int id = -60 - (i * 3 + b);
+                    bool off = at == null && b != 1, isHot = hot == id && !off;
+                    if (isHot)
+                    {
+                        var hr = new RectangleF(seg.X + 3, seg.Y + 3, seg.Width - 6, seg.Height - 6);
+                        using (var hb = new SolidBrush(Mix(Hover, Fg, 0.1f))) using (var path = Rounded(hr, hr.Height / 2)) g.FillPath(hb, path);
+                    }
+                    else if (b > 0 && hot != id + 1)
+                        using (var lp = new Pen(Mix(Hover, Fg, 0.12f))) g.DrawLine(lp, seg.X, seg.Y + 8, seg.X, seg.Bottom - 8);
+                    TextRenderer.DrawText(g, b == 1 && saved == id ? "Saved" : PosBtn[b], fRow, new Rectangle(seg.X + (b == 0 ? 6 : 0), seg.Y, 50, seg.Height),
+                        off ? Mix(Hint, Hover, 0.5f) : saved == id ? Green : isHot ? Fg : RowText,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                }
             }
             Pill(g, rUninstall, confirm ? "Click again to uninstall" : "Uninstall Spotify Mini", hot == -3, confirm ? Color.FromArgb(241, 94, 108) : Color.Empty);
         }
@@ -353,6 +521,18 @@ partial class Mini
             float cx = r.Right - 22, cy = r.Y + r.Height / 2f;
             using (var p = new Pen(isHot ? Fg : Gray, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                 g.DrawLines(p, new[] { new PointF(cx - 2.5f, cy - 5), new PointF(cx + 2.5f, cy), new PointF(cx - 2.5f, cy + 5) });
+        }
+
+        void SpotRow(Graphics g, TextFormatFlags tf)
+        {
+            var r = rSpotRow;
+            if (hot == -13) using (var hb = new SolidBrush(Hover)) using (var path = Rounded(r, 6)) g.FillPath(hb, path);
+            bool on = SpotifyApi.Connected;
+            TextRenderer.DrawText(g, "Volume control", fRow, new Rectangle(r.X + 10, r.Y + 5, r.Width - 110, 18), RowText, tf);
+            TextRenderer.DrawText(g, on ? "Scroll on the player to adjust" : "Spotify Premium required",
+                fHint, new Rectangle(r.X + 10, r.Y + 23, r.Width - 110, 16), Hint, tf);
+            TextRenderer.DrawText(g, spotConfirm ? "Disconnect?" : on ? "Connected" : "Connect", fRow, new Rectangle(r.Right - 110, r.Y, 100, r.Height),
+                spotConfirm ? Color.FromArgb(241, 94, 108) : on ? Green : hot == -13 ? Fg : RowText, tf | TextFormatFlags.Right);
         }
 
         void Heading(Graphics g, string text, int y, TextFormatFlags tf)
@@ -391,6 +571,8 @@ partial class Mini
             else if (page == 2)
             {
                 if (rKeysToggle.Contains(e.Location)) h = -20;
+                if (m.keybinds && rSecMinus.Contains(e.Location)) h = -50;
+                if (m.keybinds && rSecPlus.Contains(e.Location)) h = -51;
                 if (m.keybinds)
                     for (int i = 0; i < KeyActions.Length; i++)
                     {
@@ -398,19 +580,26 @@ partial class Mini
                         if (m.binds[i] != Keys.None && rKeyDel[i].Contains(e.Location)) h = -40 - i;
                     }
             }
+            else if (page == 3)
+            {
+                if (rOpen.Contains(e.Location)) h = -70;
+                if (rCopy.Contains(e.Location)) h = -71;
+                if (rConnect.Contains(e.Location)) h = -72;
+            }
             else
             {
                 if (rKeysRow.Contains(e.Location)) h = -12;
+                if (rSpotRow.Contains(e.Location)) h = -13;
                 if (rUninstall.Contains(e.Location)) h = -3;
-                if (rSaveNormal.Contains(e.Location)) h = -4;
-                if (rSaveFull.Contains(e.Location)) h = -5;
+                for (int i = 0; i < 6; i++) if (rPosBtn[i].Contains(e.Location)) h = -60 - i;
                 for (int i = 0; i < Labels.Length; i++) if (rows[i].Contains(e.Location)) h = i;
                 for (int i = 0; i < 4; i++) if (rTheme[i].Contains(e.Location)) h = -6 - i;
             }
             if (h != -3) confirm = false;
+            if (h != -13 && spotConfirm) { spotConfirm = false; Invalidate(); }
             if (h != hot) { hot = h; Cursor = h == -2 ? Cursors.Default : Cursors.Hand; Invalidate(); }
         }
-        protected override void OnMouseLeave(EventArgs e) { hot = -2; confirm = false; Cursor = Cursors.Default; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { hot = -2; confirm = spotConfirm = false; Cursor = Cursors.Default; Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left) return;
@@ -429,6 +618,13 @@ partial class Mini
                     return;
                 }
                 if (!m.keybinds) return;
+                if (rSecMinus.Contains(e.Location) || rSecPlus.Contains(e.Location))
+                {
+                    StopRecording();
+                    m.SetTempHideSecs(m.tempHideSecs + (rSecPlus.Contains(e.Location) ? 1 : -1));
+                    Invalidate();
+                    return;
+                }
                 for (int i = 0; i < KeyActions.Length; i++)
                 {
                     if (m.binds[i] != Keys.None && rKeyDel[i].Contains(e.Location) && recording != i)
@@ -451,6 +647,13 @@ partial class Mini
                     }
                 }
                 StopRecording();
+                return;
+            }
+            if (page == 3)
+            {
+                if (rOpen.Contains(e.Location)) { try { System.Diagnostics.Process.Start("https://developer.spotify.com/dashboard"); } catch (System.ComponentModel.Win32Exception) { SetStatus("Couldn't open a browser, go to developer.spotify.com", true); } }
+                else if (rCopy.Contains(e.Location)) { Clipboard.SetText(SpotifyApi.Redirect); copied = true; savedTimer.Stop(); savedTimer.Start(); Invalidate(); }
+                else if (rConnect.Contains(e.Location)) Connect();
                 return;
             }
             if (page == 1)
@@ -481,11 +684,24 @@ partial class Mini
                 return;
             }
             if (rKeysRow.Contains(e.Location)) { ShowPage(2); return; }
-            if (rSaveNormal.Contains(e.Location) || rSaveFull.Contains(e.Location))
+            if (rSpotRow.Contains(e.Location))
             {
-                bool full = rSaveFull.Contains(e.Location);
-                m.SavePos(full);
-                saved = full ? -5 : -4;
+                if (!SpotifyApi.Connected) ShowPage(3);
+                else if (spotConfirm) { SpotifyApi.Disconnect(); spotConfirm = false; }
+                else spotConfirm = true;
+                Invalidate();
+                return;
+            }
+            for (int i = 0; i < 6; i++)
+            {
+                if (!rPosBtn[i].Contains(e.Location)) continue;
+                bool full = i >= 3;
+                int b = i % 3;
+                if (b != 1 && m.SavedPos(full) == null) return;
+                if (b == 0) m.ApplyPos(full);
+                else if (b == 1) m.SavePos(full);
+                else m.ClearPos(full);
+                saved = -60 - i;
                 savedTimer.Stop(); savedTimer.Start();
                 Invalidate();
                 return;
